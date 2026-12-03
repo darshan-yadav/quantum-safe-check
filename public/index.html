@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum-Safe Check</title>
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1f2328; --muted: #646b76; --line: #dfe1e5; --soft: #f6f7f8;
+    --accent: #2f55b5; --ok: #17694a; --ok-bg: #e4f3ec; --bad: #a3271f; --bad-bg: #fbe9e7;
+    --warn: #8a5a00; --warn-bg: #fdf1d8; --unk: #4a505c; --unk-bg: #ebecee;
+    --shadow: 0 1px 6px rgba(32, 33, 36, .18);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17191d; --ink: #e8eaed; --muted: #9aa0a9; --line: #3a3e46; --soft: #20232a;
+      --accent: #8fb0ff; --ok: #6fd3a8; --ok-bg: #16322a; --bad: #ff9c92; --bad-bg: #3a1c1a;
+      --warn: #f2c063; --warn-bg: #382b10; --unk: #c2c7d1; --unk-bg: #2a2d34;
+      --shadow: 0 1px 6px rgba(0, 0, 0, .5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; flex-direction: column;
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { flex: 1; width: 100%; max-width: 680px; margin: 0 auto; padding: 0 16px 40px; }
+
+  /* Home: everything centred, like a search page. */
+  .top { padding-top: 26vh; text-align: center; transition: padding .25s ease; }
+  h1 { font-size: 44px; font-weight: 500; letter-spacing: -0.02em; margin: 0 0 26px; line-height: 1.1; }
+  h1 span { color: var(--accent); }
+  form { margin: 0; }
+  .box { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 8px 0 18px;
+    border: 1px solid var(--line); border-radius: 24px; background: var(--bg); transition: box-shadow .15s, border-color .15s; }
+  .box:hover, .box:focus-within { box-shadow: var(--shadow); border-color: transparent; }
+  .box svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
+  .box input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+  .box button { flex: none; height: 34px; padding: 0 16px; border: 0; border-radius: 17px; background: var(--accent);
+    color: var(--bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .box button:disabled { opacity: .55; cursor: progress; }
+  button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { margin: 16px 0 0; font-size: 13px; color: var(--muted); min-height: 20px; }
+  .hint code, li code, p code { font-family: var(--mono); font-size: .92em; }
+
+  /* After a check: header moves up, result below. */
+  body.results .top { padding-top: 28px; text-align: left; }
+  body.results h1 { font-size: 22px; margin-bottom: 14px; }
+  body.results #mode { display: none; }
+
+  #result { margin-top: 26px; }
+  .verdict { display: flex; gap: 14px; align-items: flex-start; }
+  .badge { flex: none; margin-top: 4px; padding: 4px 10px; border-radius: 12px; white-space: nowrap;
+    font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+  .ok .badge { color: var(--ok); background: var(--ok-bg); }
+  .bad .badge { color: var(--bad); background: var(--bad-bg); }
+  .warn .badge { color: var(--warn); background: var(--warn-bg); }
+  .unk .badge { color: var(--unk); background: var(--unk-bg); }
+  h2 { font-size: 20px; font-weight: 500; margin: 0 0 4px; line-height: 1.3; }
+  .verdict p { margin: 0; color: var(--muted); font-size: 15px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 22px 0 0; padding-top: 18px;
+    border-top: 1px solid var(--line); font-size: 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+
+  .section { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .section > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  ol.steps { margin: 0; padding-left: 22px; font-size: 15px; }
+  ol.steps li { margin: 10px 0; }
+  ol.steps li b { font-weight: 600; }
+  ol.steps li span { color: var(--muted); }
+  details { border-top: 1px solid var(--line); }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 10px 2px; font-size: 14px; font-weight: 500; }
+  details p { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+  pre { margin: 0 0 12px; padding: 12px 14px; background: var(--soft); border-radius: 8px; overflow-x: auto;
+    font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+  .platforms { margin-top: 14px; }
+  .refs { margin-top: 14px; font-size: 13px; color: var(--muted); }
+  a { color: var(--accent); }
+  footer { border-top: 1px solid var(--line); background: var(--soft); font-size: 13px; color: var(--muted); }
+  footer details { max-width: 680px; margin: 0 auto; padding: 0 16px; border: 0; }
+  footer summary { padding: 12px 0; font-weight: 400; }
+  footer ul { margin: 0; padding: 0 0 14px 18px; }
+  footer li { margin: 6px 0; }
+  [hidden] { display: none !important; }
+  @media (max-width: 480px) { h1 { font-size: 34px; } .top { padding-top: 18vh; } .verdict { flex-direction: column; gap: 8px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Quantum<span>Safe</span> Check</h1>
+    <form id="form">
+      <div class="box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="Enter a URL or hostname" aria-label="URL or hostname" required autofocus>
+        <button id="go" type="submit">Check</button>
+      </div>
+    </form>
+    <p class="hint" id="status" role="status" aria-live="polite"></p>
+    <p class="hint" id="mode"></p>
+  </div>
+
+  <section id="result" hidden>
+    <div class="verdict" id="verdict">
+      <span class="badge" id="badge"></span>
+      <div><h2 id="title"></h2><p id="detail"></p></div>
+    </div>
+    <dl id="facts"></dl>
+    <div class="section" id="fix" hidden>
+      <h3 id="fixTitle"></h3>
+      <p id="fixIntro"></p>
+      <ol class="steps" id="fixSteps"></ol>
+      <div class="platforms" id="platforms">
+        <details>
+          <summary>nginx</summary>
+          <p>Needs nginx built against OpenSSL 3.5 or newer. Check with <code>nginx -V</code>, not the system <code>openssl</code> binary.</p>
+          <pre>ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;</pre>
+        </details>
+        <details>
+          <summary>Apache httpd</summary>
+          <p>Needs mod_ssl linked against OpenSSL 3.5 or newer.</p>
+          <pre>SSLProtocol -all +TLSv1.2 +TLSv1.3
+SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1</pre>
+        </details>
+        <details>
+          <summary>HAProxy</summary>
+          <p>Needs a build linked against OpenSSL 3.5 or newer. In the <code>global</code> section:</p>
+          <pre>ssl-default-bind-options ssl-min-ver TLSv1.2
+ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
+        </details>
+        <details>
+          <summary>Java (Tomcat, Jetty, Spring Boot)</summary>
+          <p>JDK 27 adds hybrid key exchange to TLS 1.3 (JEP 527) and puts X25519MLKEM768 first in the default group list, so running on JDK 27 or newer with TLS 1.3 enabled on the connector is enough. On an older JDK, terminate TLS at a reverse proxy or load balancer that supports ML-KEM and keep the app server behind it.</p>
+        </details>
+        <details>
+          <summary>Go and Caddy</summary>
+          <p>Go 1.24 and newer enable X25519MLKEM768 by default in <code>crypto/tls</code>. Rebuild on a current Go toolchain, or update Caddy, and do not pin <code>CurvePreferences</code> to classical curves only.</p>
+        </details>
+        <details>
+          <summary>CDN or cloud load balancer</summary>
+          <p>If a CDN, WAF or load balancer terminates TLS, the fix is there, not on the origin. Cloudflare enables hybrid key exchange for visitors by default. On other providers, choose a TLS or security policy that lists an ML-KEM hybrid group; the provider's documentation names the exact policy.</p>
+        </details>
+      </div>
+      <p class="refs">Directive names can differ between versions, so confirm against the manual for the version you run. References:
+        <a href="https://blog.nginx.org/blog/pqc-nginx" target="_blank" rel="noopener">nginx on PQC support</a>,
+        <a href="https://openjdk.org/jeps/527" target="_blank" rel="noopener">JEP 527</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <details>
+    <summary>How this works, and what it cannot see</summary>
+    <ul>
+      <li>The server opens one TLS 1.3 handshake per ML-KEM group against the site and reports which ones it accepts, plus the certificate's signature algorithm. A group counts as supported only when the handshake completes with that group alone on offer.</li>
+      <li>The check runs from wherever this app is hosted, so it sees what that network sees.</li>
+      <li>The result covers the connection to the site's edge. It says nothing about the hop from a CDN to the origin server.</li>
+      <li>If the app runs behind a TLS-inspecting proxy, the handshake measured is the proxy's.</li>
+      <li>Key exchange is one half. Certificate signatures on the public web are still RSA or ECDSA almost everywhere, so server authentication is not yet quantum-safe. That matters once a capable quantum computer exists; it does not expose recorded traffic.</li>
+    </ul>
+  </details>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  function parseHost(input) {
+    let s = input.trim();
+    if (!s) return null;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
+    try {
+      const u = new URL(s);
+      if (!u.hostname || !u.hostname.includes('.')) return null;
+      return u.port && u.port !== '443' ? u.hostname + ':' + u.port : u.hostname;
+    } catch { return null; }
+  }
+
+  async function get(url, opts = {}, ms = 8000) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      return await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl.signal, ...opts });
+    } finally { clearTimeout(t); }
+  }
+
+  // ---- Remediation guidance -------------------------------------------------
+  const STEP = {
+    tls13: ['Turn on TLS 1.3.', 'ML-KEM key exchange is defined only for TLS 1.3. Enable it next to TLS 1.2 so older clients keep working.'],
+    library: ['Move to a TLS library that implements ML-KEM.', 'OpenSSL 3.5 or newer, Go 1.24 or newer, JDK 27 or newer, or a current BoringSSL. The web server must be built against that library; updating the system package alone may not change what the server links to.'],
+    enable: ['Enable the X25519MLKEM768 group and list it first.', 'It is a hybrid of X25519 and ML-KEM-768, so security never drops below what you have today. Keep X25519 and P-256 after it for clients that do not offer ML-KEM.'],
+    prefer: ['Put X25519MLKEM768 ahead of the classical groups.', 'The server accepts ML-KEM but picks a classical group when a client offers both. Reorder the group list so the hybrid group comes first.'],
+    edge: ['Fix it where TLS terminates.', 'If a CDN, WAF, load balancer or reverse proxy sits in front, that device answers the handshake. Changing the application server behind it has no effect on this result.'],
+    middlebox: ['Test through your firewalls and load balancers.', 'A hybrid ClientHello is over 1,000 bytes larger and usually spans two packets. Older middleboxes that assume a single-packet ClientHello can drop the connection.'],
+    verify: ['Run this check again.', 'A fixed server shows X25519MLKEM768 under accepted groups and a post-quantum default choice.'],
+    cert: ['Plan for certificates, but there is nothing to switch on yet.', 'Public certificate authorities do not issue ML-DSA certificates for the web today, so this cannot be fixed on a public site right now. Keep issuance automated and lifetimes short so you can rotate quickly when they do.'],
+  };
+
+  function fixFor(kind, tlsOld) {
+    if (kind === 'bad') return {
+      title: 'How to fix it',
+      intro: 'Server-side changes, in order. No certificate change is needed for the key exchange fix.',
+      steps: [...(tlsOld ? ['tls13'] : []), 'edge', 'library', 'enable', 'middlebox', 'verify', 'cert'], platforms: true,
+    };
+    if (kind === 'prefer') return {
+      title: 'How to fix it',
+      intro: 'The capability is there. The server preference order is what needs changing.',
+      steps: ['prefer', 'verify', 'cert'], platforms: true,
+    };
+    if (kind === 'ok') return {
+      title: 'What is left',
+      intro: 'Key exchange is covered. The remaining gap is authentication.',
+      steps: ['cert'], platforms: false,
+    };
+    return null;
+  }
+
+  function show(kind, badge, title, detail, facts = [], { fix = null } = {}) {
+    document.body.classList.add('results');
+    $('verdict').className = 'verdict ' + kind;
+    $('badge').textContent = badge;
+    $('title').textContent = title;
+    $('detail').textContent = detail;
+    const dl = $('facts');
+    dl.replaceChildren();
+    dl.hidden = facts.length === 0;
+    for (const [k, v] of facts) {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    $('fix').hidden = !fix;
+    if (fix) {
+      $('fixTitle').textContent = fix.title;
+      $('fixIntro').textContent = fix.intro;
+      $('fixSteps').replaceChildren(...fix.steps.map(key => {
+        const li = document.createElement('li');
+        const b = document.createElement('b'); b.textContent = STEP[key][0];
+        const s = document.createElement('span'); s.textContent = ' ' + STEP[key][1];
+        li.append(b, s);
+        return li;
+      }));
+      $('platforms').hidden = !fix.platforms;
+      document.querySelector('.refs').hidden = !fix.platforms;
+      for (const d of $('platforms').querySelectorAll('details')) d.open = false;
+    }
+    $('result').hidden = false;
+  }
+
+  // ---- Run a check through the server API ----------------------------------
+  async function check(host) {
+    $('status').textContent = 'Running TLS handshakes against ' + host + '...';
+    const [h, p] = host.split(':');
+    const r = await get(`/api/check?host=${encodeURIComponent(h)}&port=${p || 443}`, {}, 40000);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'server error');
+    if (d.verdict === 'blocked') {
+      return show('unk', 'Blocked', host + ' is not a public address',
+        'This deployment only checks hosts that resolve to public addresses. Run the app on your own network with ALLOW_PRIVATE=1, or use the command line tool, to check internal servers.', [['Host', host]]);
+    }
+    if (!d.reachable) {
+      return show('unk', 'Unreachable', 'Could not connect to ' + host,
+        'The TLS handshake did not complete (' + d.error + '). Check the spelling, or your network.', [['Host', host]]);
+    }
+    const kx = d.keyExchange, c = d.certificate;
+    const facts = [
+      ['Host', host],
+      ['TLS version', d.protocol],
+      ['Cipher suite', d.cipher],
+      ['PQ groups accepted', kx.supported.join(', ') || 'none'],
+      ['PQ groups refused', kx.groups.filter(g => !g.supported).map(g => g.name + (g.result === 'refused' ? '' : ' (' + g.result + ')')).join(', ') || 'none'],
+      ['Default choice', kx.defaultChoice],
+      ['Certificate signature', (c.signatureAlgorithm || 'unknown') + (c.quantumSafe ? ' (post-quantum)' : ' (classical)')],
+      ['Certificate key', [c.keyType, c.keyDetail].filter(Boolean).join(' ') || 'unknown'],
+      ['Issuer', c.issuer || 'unknown'],
+      ['Valid to', c.validTo || 'unknown'],
+      ['Chain trusted', c.trusted ? 'yes' : 'no (' + c.trustError + ')'],
+    ];
+    const certNote = c.quantumSafe
+      ? ' Its certificate also uses a post-quantum signature.'
+      : ` Its certificate is signed with ${c.signatureAlgorithm || 'a classical algorithm'}, so server authentication is still classical.`;
+    if (kx.quantumSafe) {
+      const pref = kx.prefersPQ ? 'It selects a post-quantum group when the client offers one.'
+        : `Offered a mixed list, it still chose ${kx.defaultChoice}, so clients only get ML-KEM if they insist on it.`;
+      return show(kx.prefersPQ ? 'ok' : 'warn', kx.prefersPQ ? 'Quantum-safe' : 'PQ not preferred', 'Post-quantum key exchange supported',
+        `${host} accepts ${kx.supported.join(' and ')}. ${pref}${certNote}`, facts,
+        { fix: c.quantumSafe && kx.prefersPQ ? null : fixFor(kx.prefersPQ ? 'ok' : 'prefer') });
+    }
+    if (kx.inconclusive) {
+      return show('warn', 'Inconclusive', 'Some probes failed before the server answered',
+        'No ML-KEM group was accepted, but at least one probe timed out or was reset instead of being refused. Try again.', facts);
+    }
+    const tlsOld = d.protocol !== 'TLSv1.3';
+    const why = tlsOld
+      ? `${host} negotiated ${d.protocol}. Post-quantum key exchange requires TLS 1.3.`
+      : `${host} refused every ML-KEM group and falls back to ${kx.defaultChoice}.`;
+    show('bad', 'Not quantum-safe', 'Classical key exchange only',
+      why + ' Traffic to this site can be recorded now and decrypted once a capable quantum computer exists.' + certNote, facts,
+      { fix: fixFor('bad', tlsOld) });
+  }
+
+  $('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const host = parseHost($('url').value);
+    $('result').hidden = true;
+    if (!host) { $('status').textContent = 'Enter a valid URL or hostname, for example example.com.'; return; }
+    $('go').disabled = true;
+    history.replaceState(null, '', '?q=' + encodeURIComponent(host));
+    try { await check(host); $('status').textContent = ''; }
+    catch (err) { $('status').textContent = 'Check failed: ' + err.message; }
+    finally { $('go').disabled = false; }
+  });
+  $('mode').textContent = 'Checks whether a site protects its TLS key exchange with ML-KEM.';
+
+  // Shareable links: /?q=example.com runs the check on load.
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) { $('url').value = q; $('form').requestSubmit(); }
+})();
+</script>
+</body>
+</html>

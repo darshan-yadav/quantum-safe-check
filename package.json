@@ -1,0 +1,15 @@
+{
+  "name": "quantum-safe-check",
+  "version": "1.0.0",
+  "description": "Check whether a TLS endpoint uses post-quantum (ML-KEM) key exchange. Web app, CLI and Docker image.",
+  "license": "MIT",
+  "bin": { "quantum-safe-check": "cli.js" },
+  "main": "lib/check.js",
+  "files": ["cli.js", "server.js", "lib", "public"],
+  "scripts": {
+    "start": "node cli.js serve",
+    "check": "node cli.js"
+  },
+  "engines": { "node": ">=24" },
+  "keywords": ["post-quantum", "pqc", "ml-kem", "tls", "x25519mlkem768", "security", "ci"]
+}
