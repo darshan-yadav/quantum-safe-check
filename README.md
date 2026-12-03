@@ -1,5 +1,9 @@
 # Quantum-Safe Check
 
+[![ci](https://github.com/darshan-yadav/quantum-safe-check/actions/workflows/ci.yml/badge.svg)](https://github.com/darshan-yadav/quantum-safe-check/actions/workflows/ci.yml)
+[![docker](https://github.com/darshan-yadav/quantum-safe-check/actions/workflows/docker.yml/badge.svg)](https://github.com/darshan-yadav/quantum-safe-check/actions/workflows/docker.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Check whether a TLS endpoint protects its key exchange with a post-quantum algorithm (ML-KEM), and get concrete steps to fix it when it does not.
 
 It ships as one small Node.js project with no dependencies, usable three ways:
@@ -21,6 +25,9 @@ For each target the tool opens real TLS handshakes from wherever it runs:
 1. A baseline handshake to record the TLS version, cipher suite and certificate.
 2. One TLS 1.3 handshake per ML-KEM group, offering only that group: `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM768`, `MLKEM1024`. A group counts as supported only if that handshake completes.
 3. Whether the server picks a post-quantum group when offered a mixed list.
+4. A TLS 1.2 handshake, to show whether older clients can still fall back to classical-only key exchange.
+5. Up to five more addresses behind the same name, to catch fleets where some nodes accept ML-KEM and others do not.
+6. What answers the handshake. Response headers and the CNAME chain are matched against known CDNs, WAFs, cloud load balancers and hosting platforms (Cloudflare, CloudFront, AWS load balancers, Akamai, Fastly, Azure Front Door, Google, Vercel, Netlify and others), and the `Server` header is used to spot nginx, Apache, IIS, Java servers, HAProxy and Envoy.
 
 | Verdict | Meaning | CLI label | Exit code |
 |---|---|---|---|
@@ -89,10 +96,22 @@ docker run --rm ghcr.io/darshan-yadav/quantum-safe-check:latest www.cloudflare.c
 |---|---|
 | `--json` | Print full results as a JSON array |
 | `--strict` | Also fail when ML-KEM is supported but not preferred |
+| `--connect <addr>` | Connect to this host or IP while keeping the target as SNI. Tests an origin behind a CDN |
 | `--timeout <ms>` | Per-handshake timeout, default 8000 |
 | `--quiet` | Print failures only |
 
 Targets can be hostnames, `host:port`, or full URLs. The CLI can reach private addresses, so it works for internal services.
+
+### Testing the origin behind a CDN
+
+A CDN answers visitors and then opens its own TLS connection to your origin. A pass at the edge says nothing about that second hop. To test it, connect to the origin while presenting the public hostname:
+
+```bash
+node cli.js www.example.com --connect origin.internal.example.com
+node cli.js www.example.com --connect 203.0.113.10
+```
+
+The web app has the same option under "Fix it at every layer".
 
 ## Use in CI
 
@@ -183,11 +202,13 @@ For an internal deployment that should scan internal servers, set `ALLOW_PRIVATE
 curl "http://localhost:8787/api/check?host=example.com&port=443"
 ```
 
-Returns the same JSON object the CLI prints with `--json`. `GET /api/health` is the liveness endpoint.
+Returns the same JSON object the CLI prints with `--json`. Add `&connect=<host or IP>` to test an origin. `GET /api/health` is the liveness endpoint.
+
+The result includes `verdict`, `keyExchange` (per-group results and the default choice), `legacy` (TLS 1.2 fallback), `addresses` (per-address results and a `mixed` flag), `infrastructure` (detected provider, server software, CNAME chain, HTTP/3 advertisement) and `certificate`.
 
 ## Fixing a failing server
 
-The web app shows steps matched to the result. In short:
+The web app shows steps matched to the result, a note specific to the CDN, load balancer or platform it detected, and a layer-by-layer list covering clients, edge, edge to origin, load balancers, application servers, internal traffic, other protocols and certificates. In short:
 
 1. **Find where TLS terminates.** If a CDN, WAF or load balancer sits in front, that is the device to change.
 2. **Enable TLS 1.3** if it is off. ML-KEM groups are defined only for TLS 1.3.
@@ -217,13 +238,26 @@ ssl-default-bind-options ssl-min-ver TLSv1.2
 ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1
 ```
 
-Directive names can differ between versions. Confirm against the manual for the version you run.
+Managed edges and load balancers, where the setting lives with the provider:
+
+| In front of the site | What to do | Reference |
+|---|---|---|
+| Cloudflare | Automatic for visitors when TLS 1.3 is on for the zone. Upgrade the origin so the Cloudflare to origin hop is covered too | [PQC to origin](https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-to-origin/) |
+| AWS Application or Network Load Balancer | Opt-in. Switch the listener to a security policy with PQ in its name, such as `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` | [Security policies](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html) |
+| Amazon CloudFront | Listed for viewer connections. Check the distribution security policy allows TLS 1.3 | [Supported protocols and ciphers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html) |
+| Google Cloud Load Balancing | Documented support for X25519MLKEM768 | [Post-quantum TLS](https://docs.cloud.google.com/load-balancing/docs/post-quantum-tls) |
+| Fastly | Announced as automatic for TLS 1.3 customers | [Announcement](https://www.fastly.com/blog/future-proofing-tls-encryption-against-quantum-threats) |
+| Akamai | Platform supports it. Enablement is per property | [Implementation considerations](https://www.akamai.com/blog/security/post-quantum-cryptography-implementation-considerations-tls) |
+| Managed hosting (Vercel, Netlify, GitHub Pages and similar) | TLS is managed for you. If the check fails, ask the platform or put a CDN that supports ML-KEM in front | |
+
+Directive names and provider policies change. Confirm against the current documentation for the version or service you run.
 
 ## Limitations
 
 - The result describes the endpoint as seen from where the tool runs. A TLS-inspecting proxy on the path will be measured instead of the real server.
 - It covers the connection to the edge. If a CDN terminates TLS, the hop from the CDN to your origin is not tested. Point the tool at the origin directly to test that.
-- Only one resolved address is tested per run. Fleets with mixed configurations can give different answers on different runs.
+- Up to six resolved addresses are tested per run. Larger fleets can still hide a node with a different configuration.
+- Provider detection is a heuristic based on headers and DNS. A site can sit behind something the tool does not recognise.
 - Key exchange is what gets a pass or fail. Certificate signatures are reported, not graded.
 - Only TLS over TCP is probed. QUIC (HTTP/3) is not tested separately.
 
@@ -234,8 +268,15 @@ cli.js              command line entry point (check and serve)
 server.js           web server and JSON API
 lib/check.js        the TLS probe, shared by both
 public/index.html   the web page
+test/               unit tests (node --test)
 Dockerfile          container image
 ```
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the project. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+In CI, pin the image to a version tag such as `:1.0.0` (or a digest) instead of `:latest` so a new release cannot change a pipeline's result unannounced.
 
 ## License
 

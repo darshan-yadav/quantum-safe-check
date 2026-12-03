@@ -47,9 +47,11 @@ function start({ port = Number(process.env.PORT) || 8787, host = process.env.HOS
       const target = parseTarget(url.searchParams.get('host'));
       const p = Number(url.searchParams.get('port') || (target && target.port));
       if (!target || !target.host.includes('.') || !Number.isInteger(p) || p < 1 || p > 65535) return json(res, 400, { error: 'invalid host or port' });
+      const connect = (url.searchParams.get('connect') || '').trim().toLowerCase() || null;
+      if (connect && !require('net').isIP(connect) && !parseTarget(connect)) return json(res, 400, { error: 'invalid connect address' });
       if (running >= maxConcurrent) return json(res, 429, { error: 'busy, try again shortly' });
       running++;
-      try { return json(res, 200, await check(target.host, p, { allowPrivate })); }
+      try { return json(res, 200, await check(target.host, p, { allowPrivate, connect })); }
       catch (e) { return json(res, 500, { error: e.message }); }
       finally { running--; }
     }

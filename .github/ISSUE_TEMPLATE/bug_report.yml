@@ -1,0 +1,35 @@
+name: Bug report
+description: A wrong verdict, a crash, or behaviour that differs from the README
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the target host if it is public, and the verdict you got.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Paste the output of the CLI with `--json`, or the API response. Remove anything private.
+      render: json
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How you ran it
+      options: [Docker image, Node.js CLI, Web app]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Image tag or commit, plus the output of `node -p process.versions.openssl` if you run Node directly.

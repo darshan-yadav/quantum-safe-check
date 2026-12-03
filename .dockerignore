@@ -5,3 +5,7 @@ node_modules
 README.md
 LICENSE
 *.log
+test
+CONTRIBUTING.md
+SECURITY.md
+CODE_OF_CONDUCT.md

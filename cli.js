@@ -12,6 +12,8 @@ Usage:
 Options:
   --json           Print results as a JSON array
   --strict         Also fail when ML-KEM is supported but the server prefers a classical group
+  --connect <addr> Connect to this host or IP but keep the target as SNI.
+                   Tests an origin server that sits behind a CDN.
   --timeout <ms>   Per-handshake timeout (default 8000)
   --quiet          Print failures only
   -h, --help       Show this help
@@ -28,6 +30,19 @@ const LABEL = {
 
 function summary(r) {
   if (!r.reachable) return r.error;
+  return verdictText(r) + notes(r);
+}
+
+function notes(r) {
+  const n = [];
+  const p = r.infrastructure && r.infrastructure.provider;
+  if (r.connect) n.push(`connected to ${r.connect}`);
+  else if (p) n.push(`${p.kind}: ${p.name}`);
+  if (r.addresses && r.addresses.mixed) n.push('addresses disagree on ML-KEM');
+  return n.length ? ` [${n.join('; ')}]` : '';
+}
+
+function verdictText(r) {
   const kx = r.keyExchange;
   if (kx.supported.length) return `${r.protocol}, accepts ${kx.supported.join(', ')}` + (kx.prefersPQ ? '' : `, but prefers ${kx.defaultChoice}`);
   if (kx.inconclusive) return `${r.protocol}, probes failed before the server answered`;
@@ -36,7 +51,7 @@ function summary(r) {
 
 async function main(argv) {
   const args = argv.slice();
-  const opts = { json: false, strict: false, quiet: false, timeout: 8000 };
+  const opts = { json: false, strict: false, quiet: false, timeout: 8000, connect: null };
   const targets = [];
   let command = 'check', port, host;
 
@@ -48,6 +63,7 @@ async function main(argv) {
     else if (a === '--strict') opts.strict = true;
     else if (a === '--quiet') opts.quiet = true;
     else if (a === '--timeout') opts.timeout = Number(args.shift());
+    else if (a === '--connect') opts.connect = args.shift();
     else if (a === '--port') port = Number(args.shift());
     else if (a === '--host') host = args.shift();
     else if (a.startsWith('-')) { console.error(`Unknown option ${a}\n\n${HELP}`); return 2; }
@@ -66,7 +82,7 @@ async function main(argv) {
   const results = await Promise.all(targets.map(async t => {
     const p = parseTarget(t);
     if (!p) return { host: t, verdict: 'unreachable', reachable: false, error: 'not a valid hostname or URL' };
-    return check(p.host, p.port, { timeout: opts.timeout });
+    return check(p.host, p.port, { timeout: opts.timeout, connect: opts.connect });
   }));
 
   let code = 0;

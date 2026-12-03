@@ -77,6 +77,12 @@
   pre { margin: 0 0 12px; padding: 12px 14px; background: var(--soft); border-radius: 8px; overflow-x: auto;
     font-family: var(--mono); font-size: 13px; line-height: 1.5; }
   .platforms { margin-top: 14px; }
+  .tip { margin: 0 0 14px !important; padding: 12px 14px; background: var(--soft); border-radius: 8px; color: var(--ink) !important; }
+  .origin { display: flex; gap: 8px; margin-top: 10px; }
+  .origin input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 18px;
+    background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; }
+  .origin button { flex: none; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 18px;
+    background: var(--bg); color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
   .refs { margin-top: 14px; font-size: 13px; color: var(--muted); }
   a { color: var(--accent); }
   footer { border-top: 1px solid var(--line); background: var(--soft); font-size: 13px; color: var(--muted); }
@@ -113,35 +119,36 @@
     <div class="section" id="fix" hidden>
       <h3 id="fixTitle"></h3>
       <p id="fixIntro"></p>
+      <p class="tip" id="providerTip" hidden></p>
       <ol class="steps" id="fixSteps"></ol>
       <div class="platforms" id="platforms">
-        <details>
+        <details data-sw="nginx">
           <summary>nginx</summary>
           <p>Needs nginx built against OpenSSL 3.5 or newer. Check with <code>nginx -V</code>, not the system <code>openssl</code> binary.</p>
           <pre>ssl_protocols TLSv1.2 TLSv1.3;
 ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;</pre>
         </details>
-        <details>
+        <details data-sw="apache">
           <summary>Apache httpd</summary>
           <p>Needs mod_ssl linked against OpenSSL 3.5 or newer.</p>
           <pre>SSLProtocol -all +TLSv1.2 +TLSv1.3
 SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1</pre>
         </details>
-        <details>
+        <details data-sw="haproxy">
           <summary>HAProxy</summary>
           <p>Needs a build linked against OpenSSL 3.5 or newer. In the <code>global</code> section:</p>
           <pre>ssl-default-bind-options ssl-min-ver TLSv1.2
 ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
         </details>
-        <details>
+        <details data-sw="java">
           <summary>Java (Tomcat, Jetty, Spring Boot)</summary>
           <p>JDK 27 adds hybrid key exchange to TLS 1.3 (JEP 527) and puts X25519MLKEM768 first in the default group list, so running on JDK 27 or newer with TLS 1.3 enabled on the connector is enough. On an older JDK, terminate TLS at a reverse proxy or load balancer that supports ML-KEM and keep the app server behind it.</p>
         </details>
-        <details>
+        <details data-sw="go">
           <summary>Go and Caddy</summary>
           <p>Go 1.24 and newer enable X25519MLKEM768 by default in <code>crypto/tls</code>. Rebuild on a current Go toolchain, or update Caddy, and do not pin <code>CurvePreferences</code> to classical curves only.</p>
         </details>
-        <details>
+        <details data-sw="cdn">
           <summary>CDN or cloud load balancer</summary>
           <p>If a CDN, WAF or load balancer terminates TLS, the fix is there, not on the origin. Cloudflare enables hybrid key exchange for visitors by default. On other providers, choose a TLS or security policy that lists an ML-KEM hybrid group; the provider's documentation names the exact policy.</p>
         </details>
@@ -149,6 +156,26 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       <p class="refs">Directive names can differ between versions, so confirm against the manual for the version you run. References:
         <a href="https://blog.nginx.org/blog/pqc-nginx" target="_blank" rel="noopener">nginx on PQC support</a>,
         <a href="https://openjdk.org/jeps/527" target="_blank" rel="noopener">JEP 527</a>.</p>
+    </div>
+    <div class="section" id="layers" hidden>
+      <h3>Fix it at every layer</h3>
+      <p>This check covers one hop: from the internet to whatever answers on this hostname. Recorded traffic is exposed on every other hop too.</p>
+      <ol class="steps">
+        <li><b>Clients.</b> <span>Both ends must offer ML-KEM. Current Chrome, Edge, Firefox and Safari do. API clients, mobile apps, SDKs, scripts and service accounts depend on the TLS library they were built with, so upgrade those too (OpenSSL 3.5, Go 1.24, JDK 27, or newer).</span></li>
+        <li><b>Edge: CDN or WAF.</b> <span>If one sits in front, it answers visitors and its settings decide this result. See the note above when one was detected.</span></li>
+        <li><b>Edge to origin.</b> <span>A CDN opens its own TLS connection to your origin. That hop is invisible from outside and is often still classical. Test the origin directly below, or with the command line option <code>--connect</code>.</span>
+          <div class="origin" id="originBox">
+            <input id="origin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Origin hostname or IP" aria-label="Origin hostname or IP">
+            <button id="originGo" type="button">Test origin</button>
+          </div>
+        </li>
+        <li><b>Load balancer, reverse proxy, ingress.</b> <span>Cloud load balancers, Kubernetes ingress controllers and service mesh sidecars each terminate TLS. Each needs a TLS 1.3 policy that includes an ML-KEM hybrid group.</span></li>
+        <li><b>Application server.</b> <span>If the app server terminates TLS itself, the runtime decides: the OpenSSL its web server links to, the Go version, or the JDK version.</span></li>
+        <li><b>Internal traffic.</b> <span>Service to service calls, database connections, message brokers and replication links carry the same data and can be recorded by anyone inside the network. Apply the same library upgrades there.</span></li>
+        <li><b>Other protocols on this domain.</b> <span>This tool tests TLS on one port. Point it at other TLS ports with <code>host:port</code> (for example 8443, 993, 465). SSH, IPsec and WireGuard VPNs, and SMTP with STARTTLS have their own key exchange and need their own review. OpenSSH 10 uses a hybrid ML-KEM exchange by default.</span></li>
+        <li><b>Certificates and signatures.</b> <span>Server authentication, code signing and document signing still rely on RSA or ECDSA. Inventory where they are used and keep issuance automated so you can move to ML-DSA when certificate authorities offer it.</span></li>
+        <li><b>Keep it fixed.</b> <span>Run the command line tool in CI against every public endpoint, with <code>--strict</code>, so a load balancer or CDN change cannot quietly remove ML-KEM.</span></li>
+      </ol>
     </div>
   </section>
 </main>
@@ -196,8 +223,25 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
     prefer: ['Put X25519MLKEM768 ahead of the classical groups.', 'The server accepts ML-KEM but picks a classical group when a client offers both. Reorder the group list so the hybrid group comes first.'],
     edge: ['Fix it where TLS terminates.', 'If a CDN, WAF, load balancer or reverse proxy sits in front, that device answers the handshake. Changing the application server behind it has no effect on this result.'],
     middlebox: ['Test through your firewalls and load balancers.', 'A hybrid ClientHello is over 1,000 bytes larger and usually spans two packets. Older middleboxes that assume a single-packet ClientHello can drop the connection.'],
+    mixed: ['Make every address behave the same.', 'Some addresses behind this name accept ML-KEM and others refuse it. That usually means a rollout in progress, or two load balancers with different TLS policies. Clients get protection only when they land on an updated one.'],
+    legacy: ['Know who still uses TLS 1.2.', 'The server also accepts TLS 1.2, which cannot carry ML-KEM. That is reasonable for compatibility, but those connections stay classical. Measure how much traffic uses it and plan to retire it.'],
     verify: ['Run this check again.', 'A fixed server shows X25519MLKEM768 under accepted groups and a post-quantum default choice.'],
     cert: ['Plan for certificates, but there is nothing to switch on yet.', 'Public certificate authorities do not issue ML-DSA certificates for the web today, so this cannot be fixed on a public site right now. Keep issuance automated and lifetimes short so you can rotate quickly when they do.'],
+  };
+
+  const MANAGED = name => [`${name} manages TLS for this site, so you cannot change key exchange groups yourself. If the check fails, ask the platform for its ML-KEM timeline, or put a CDN that supports ML-KEM in front of the site.`];
+  const VENDOR = name => [`${name} answers the handshake. Look in its TLS profile settings for an ML-KEM hybrid group such as X25519MLKEM768, and check which software version adds it.`];
+  const PROVIDER_TIP = {
+    cloudflare: ['Cloudflare answers visitors and offers X25519MLKEM768 automatically when TLS 1.3 is on for the zone. If this check fails, turn on TLS 1.3 under SSL/TLS, Edge Certificates. Cloudflare also offers ML-KEM to your origin, so upgrading the origin protects that hop too.', 'https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-to-origin/', 'Cloudflare: PQC to origin'],
+    cloudfront: ['Amazon CloudFront answers the handshake. Its documentation lists X25519MLKEM768 for viewer connections, so check that the distribution security policy allows TLS 1.3. The CloudFront to origin hop is configured separately.', 'https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html', 'CloudFront: supported protocols and ciphers'],
+    'aws-elb': ['An AWS load balancer answers the handshake. Post-quantum key exchange is opt-in there: switch the HTTPS or TLS listener to a security policy with PQ in its name, such as ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09. Targets and certificates do not need to change.', 'https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html', 'AWS: load balancer security policies'],
+    akamai: ['Akamai answers the handshake. Its own site negotiates X25519MLKEM768, so the platform supports it. Check the TLS settings of your property or ask your Akamai contact how it is enabled for you. Akamai has also been rolling out ML-KEM on the edge to origin hop.', 'https://www.akamai.com/blog/security/post-quantum-cryptography-implementation-considerations-tls', 'Akamai: PQC implementation considerations'],
+    fastly: ['Fastly answers the handshake. Fastly announced ML-KEM for TLS 1.3 customers with no action needed. If this check fails, confirm TLS 1.3 is enabled on your TLS configuration and raise it with Fastly support.', 'https://www.fastly.com/blog/future-proofing-tls-encryption-against-quantum-threats', 'Fastly: ML-KEM announcement'],
+    google: ['A Google front end answers the handshake. Google Cloud Load Balancing documents X25519MLKEM768 support. Its post-quantum TLS page explains how it is enabled for your load balancer.', 'https://cloud.google.com/load-balancing/docs/post-quantum-tls', 'Google Cloud: post-quantum TLS'],
+    'azure-front-door': ['Azure Front Door answers the handshake. Check the current Azure documentation for ML-KEM support on this service. If it is not available yet, the options are to wait or to put a terminator that supports it in front.'],
+    'azure-app-service': MANAGED('Azure App Service'), vercel: MANAGED('Vercel'), netlify: MANAGED('Netlify'),
+    'github-pages': MANAGED('GitHub Pages'), fly: MANAGED('Fly.io'), heroku: MANAGED('Heroku'),
+    imperva: VENDOR('Imperva'), sucuri: VENDOR('Sucuri'), f5: VENDOR('F5 BIG-IP'),
   };
 
   function fixFor(kind, tlsOld) {
@@ -219,7 +263,7 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
     return null;
   }
 
-  function show(kind, badge, title, detail, facts = [], { fix = null } = {}) {
+  function show(kind, badge, title, detail, facts = [], { fix = null, infra = null, layers = false } = {}) {
     document.body.classList.add('results');
     $('verdict').className = 'verdict ' + kind;
     $('badge').textContent = badge;
@@ -233,8 +277,17 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       const dd = document.createElement('dd'); dd.textContent = v;
       dl.append(dt, dd);
     }
+    $('layers').hidden = !layers;
     $('fix').hidden = !fix;
     if (fix) {
+      const tip = infra && infra.provider && PROVIDER_TIP[infra.provider.id];
+      const box = $('providerTip');
+      box.hidden = !tip;
+      box.replaceChildren();
+      if (tip) {
+        box.append(tip[0]);
+        if (tip[1]) { const a = document.createElement('a'); a.href = tip[1]; a.target = '_blank'; a.rel = 'noopener'; a.textContent = tip[2]; box.append(' ', a, '.'); }
+      }
       $('fixTitle').textContent = fix.title;
       $('fixIntro').textContent = fix.intro;
       $('fixSteps').replaceChildren(...fix.steps.map(key => {
@@ -246,16 +299,19 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       }));
       $('platforms').hidden = !fix.platforms;
       document.querySelector('.refs').hidden = !fix.platforms;
-      for (const d of $('platforms').querySelectorAll('details')) d.open = false;
+      const sw = infra && (infra.provider ? 'cdn' : infra.software);
+      for (const d of $('platforms').querySelectorAll('details')) d.open = d.dataset.sw === sw;
     }
     $('result').hidden = false;
   }
 
   // ---- Run a check through the server API ----------------------------------
-  async function check(host) {
-    $('status').textContent = 'Running TLS handshakes against ' + host + '...';
+  let current = null;
+  async function check(host, connect = '') {
+    current = host;
+    $('status').textContent = 'Running TLS handshakes against ' + (connect ? connect + ' as ' : '') + host + '...';
     const [h, p] = host.split(':');
-    const r = await get(`/api/check?host=${encodeURIComponent(h)}&port=${p || 443}`, {}, 40000);
+    const r = await get(`/api/check?host=${encodeURIComponent(h)}&port=${p || 443}` + (connect ? '&connect=' + encodeURIComponent(connect) : ''), {}, 60000);
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'server error');
     if (d.verdict === 'blocked') {
@@ -266,14 +322,20 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       return show('unk', 'Unreachable', 'Could not connect to ' + host,
         'The TLS handshake did not complete (' + d.error + '). Check the spelling, or your network.', [['Host', host]]);
     }
-    const kx = d.keyExchange, c = d.certificate;
+    const kx = d.keyExchange, c = d.certificate, infra = d.infrastructure, ad = d.addresses;
+    const okCount = ad.tested.filter(a => a.result === 'accepted').length;
     const facts = [
-      ['Host', host],
+      ['Host', host + (d.connect ? ' (connected to ' + d.connect + ')' : '')],
+      ['Answered by', d.connect ? 'origin address you supplied' : infra.provider ? `${infra.provider.name} (${infra.provider.kind})` : 'no CDN or platform recognised'],
+      ['Server header', infra.server || 'not disclosed'],
       ['TLS version', d.protocol],
       ['Cipher suite', d.cipher],
       ['PQ groups accepted', kx.supported.join(', ') || 'none'],
       ['PQ groups refused', kx.groups.filter(g => !g.supported).map(g => g.name + (g.result === 'refused' ? '' : ' (' + g.result + ')')).join(', ') || 'none'],
       ['Default choice', kx.defaultChoice],
+      ['Addresses', `${okCount} of ${ad.tested.length} tested accept ML-KEM` + (ad.resolved > ad.tested.length ? ` (${ad.resolved} resolved)` : '') + (ad.mixed ? ', results differ' : '')],
+      ['TLS 1.2 fallback', d.legacy.tls12Accepted ? 'accepted (' + d.legacy.tls12Cipher + ')' : 'refused'],
+      ['HTTP/3', infra.http3 ? 'advertised, not tested (QUIC)' : 'not advertised'],
       ['Certificate signature', (c.signatureAlgorithm || 'unknown') + (c.quantumSafe ? ' (post-quantum)' : ' (classical)')],
       ['Certificate key', [c.keyType, c.keyDetail].filter(Boolean).join(' ') || 'unknown'],
       ['Issuer', c.issuer || 'unknown'],
@@ -288,7 +350,7 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
         : `Offered a mixed list, it still chose ${kx.defaultChoice}, so clients only get ML-KEM if they insist on it.`;
       return show(kx.prefersPQ ? 'ok' : 'warn', kx.prefersPQ ? 'Quantum-safe' : 'PQ not preferred', 'Post-quantum key exchange supported',
         `${host} accepts ${kx.supported.join(' and ')}. ${pref}${certNote}`, facts,
-        { fix: c.quantumSafe && kx.prefersPQ ? null : fixFor(kx.prefersPQ ? 'ok' : 'prefer') });
+        { fix: extra(fixFor(kx.prefersPQ ? 'ok' : 'prefer')), infra: d.connect ? null : infra, layers: true });
     }
     if (kx.inconclusive) {
       return show('warn', 'Inconclusive', 'Some probes failed before the server answered',
@@ -300,8 +362,22 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       : `${host} refused every ML-KEM group and falls back to ${kx.defaultChoice}.`;
     show('bad', 'Not quantum-safe', 'Classical key exchange only',
       why + ' Traffic to this site can be recorded now and decrypted once a capable quantum computer exists.' + certNote, facts,
-      { fix: fixFor('bad', tlsOld) });
+      { fix: extra(fixFor('bad', tlsOld)), infra: d.connect ? null : infra, layers: true });
+
+    function extra(fix) {
+      if (ad.mixed) fix.steps.unshift('mixed');
+      if (d.legacy.tls12Accepted && d.protocol === 'TLSv1.3') fix.steps.splice(fix.steps.indexOf('cert'), 0, 'legacy');
+      return fix;
+    }
   }
+
+  $('originGo').addEventListener('click', async () => {
+    const origin = $('origin').value.trim();
+    if (!origin || !current) return;
+    $('result').hidden = true;
+    try { await check(current, origin); $('status').textContent = ''; }
+    catch (err) { $('status').textContent = 'Check failed: ' + err.message; }
+  });
 
   $('form').addEventListener('submit', async e => {
     e.preventDefault();
