@@ -12,6 +12,8 @@ Usage:
 Options:
   --json           Print results as a JSON array
   --strict         Also fail when ML-KEM is supported but the server prefers a classical group
+  --fail-on-p256-ca  Also fail when the certificate chain contains an ECDSA P-256 CA key,
+                   which Chrome intends to distrust from 2027-03-15
   --connect <addr> Connect to this host or IP but keep the target as SNI.
                    Tests an origin server that sits behind a CDN.
   --timeout <ms>   Per-handshake timeout (default 8000)
@@ -39,6 +41,8 @@ function notes(r) {
   if (r.connect) n.push(`connected to ${r.connect}`);
   else if (p) n.push(`${p.kind}: ${p.name}`);
   if (r.addresses && r.addresses.mixed) n.push('addresses disagree on ML-KEM');
+  const ca = r.certificate && r.certificate.p256Ca;
+  if (ca && ca.affected) n.push(`P-256 CA in chain (${ca.cas.join(', ')}): Chrome distrust planned ${ca.deadline}`);
   return n.length ? ` [${n.join('; ')}]` : '';
 }
 
@@ -51,7 +55,7 @@ function verdictText(r) {
 
 async function main(argv) {
   const args = argv.slice();
-  const opts = { json: false, strict: false, quiet: false, timeout: 8000, connect: null };
+  const opts = { json: false, strict: false, quiet: false, timeout: 8000, connect: null, p256: false };
   const targets = [];
   let command = 'check', port, host;
 
@@ -61,6 +65,7 @@ async function main(argv) {
     if (a === '-h' || a === '--help') { console.log(HELP); return 0; }
     else if (a === '--json') opts.json = true;
     else if (a === '--strict') opts.strict = true;
+    else if (a === '--fail-on-p256-ca') opts.p256 = true;
     else if (a === '--quiet') opts.quiet = true;
     else if (a === '--timeout') opts.timeout = Number(args.shift());
     else if (a === '--connect') opts.connect = args.shift();
@@ -87,7 +92,8 @@ async function main(argv) {
 
   let code = 0;
   for (const r of results) {
-    const failed = r.verdict === 'not-quantum-safe' || (opts.strict && r.verdict === 'pq-not-preferred');
+    const failed = r.verdict === 'not-quantum-safe' || (opts.strict && r.verdict === 'pq-not-preferred')
+      || Boolean(opts.p256 && r.certificate && r.certificate.p256Ca.affected);
     const errored = ['inconclusive', 'unreachable', 'blocked'].includes(r.verdict);
     if (failed && code === 0) code = 1;
     if (errored) code = 2;

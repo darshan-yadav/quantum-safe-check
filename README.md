@@ -27,7 +27,8 @@ For each target the tool opens real TLS handshakes from wherever it runs:
 3. Whether the server picks a post-quantum group when offered a mixed list.
 4. A TLS 1.2 handshake, to show whether older clients can still fall back to classical-only key exchange.
 5. Up to five more addresses behind the same name, to catch fleets where some nodes accept ML-KEM and others do not.
-6. What answers the handshake. Response headers and the CNAME chain are matched against known CDNs, WAFs, cloud load balancers and hosting platforms (Cloudflare, CloudFront, AWS load balancers, Akamai, Fastly, Azure Front Door, Google, Vercel, Netlify and others), and the `Server` header is used to spot nginx, Apache, IIS, Java servers, HAProxy and Envoy.
+6. The certificate chain: the key type of the leaf and of every CA certificate the server presents. It flags any CA key that uses ECDSA P-256, which Chrome intends to stop trusting on 15 March 2027 (see below).
+7. What answers the handshake. Response headers and the CNAME chain are matched against known CDNs, WAFs, cloud load balancers and hosting platforms (Cloudflare, CloudFront, AWS load balancers, Akamai, Fastly, Azure Front Door, Google, Vercel, Netlify and others), and the `Server` header is used to spot nginx, Apache, IIS, Java servers, HAProxy and Envoy.
 
 | Verdict | Meaning | CLI label | Exit code |
 |---|---|---|---|
@@ -96,6 +97,7 @@ docker run --rm ghcr.io/darshan-yadav/quantum-safe-check:latest www.cloudflare.c
 |---|---|
 | `--json` | Print full results as a JSON array |
 | `--strict` | Also fail when ML-KEM is supported but not preferred |
+| `--fail-on-p256-ca` | Also fail when the certificate chain contains an ECDSA P-256 CA key |
 | `--connect <addr>` | Connect to this host or IP while keeping the target as SNI. Tests an origin behind a CDN |
 | `--timeout <ms>` | Per-handshake timeout, default 8000 |
 | `--quiet` | Print failures only |
@@ -251,6 +253,22 @@ Managed edges and load balancers, where the setting lives with the provider:
 | Managed hosting (Vercel, Netlify, GitHub Pages and similar) | TLS is managed for you. If the check fails, ask the platform or put a CDN that supports ML-KEM in front | |
 
 Directive names and provider policies change. Confirm against the current documentation for the version or service you run.
+
+## Chrome's P-256 CA distrust
+
+On 3 December 2026 the Chrome Security Team [announced](https://blog.google/security/keeping-https-connections-safe-in-chrome/) that from 15 March 2027 Chrome intends to stop trusting certificate authority keys that use ECDSA P-256 (secp256r1). Sites whose certificate chains to such a CA will show a full-page warning until they install a certificate from a CA that does not use a P-256 key. Google suggests a CNSA 1.0 compliant CA.
+
+The tool reports every certificate in the presented chain and marks P-256 CA keys:
+
+```text
+PASS    www.example.com  TLSv1.3, accepts X25519MLKEM768 [P-256 CA in chain (Example CA E1): Chrome distrust planned 2027-03-15]
+```
+
+What triggers the warning is a P-256 key on an intermediate or root. A P-256 key on the site's own certificate does not, although the same announcement encourages moving it. By default a flagged chain is reported and does not change the exit code. Add `--fail-on-p256-ca` to gate on it in CI.
+
+To fix it: ask your CA or hosting provider for a chain whose CA keys use P-384 or RSA, renew early once it is available, and first update anything that pins the old intermediate. If a CDN or platform manages your certificate, the re-issue is theirs to do.
+
+The chain shown is the one the server presented. Chrome can build a different path when a CA offers cross-signed alternatives, so treat a flag as a prompt to confirm with your CA.
 
 ## Limitations
 

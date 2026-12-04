@@ -49,6 +49,8 @@
   body.results #mode { display: none; }
 
   #result { margin-top: 26px; }
+  #chainList { border-top: 0; padding-top: 0; margin: 0 0 14px; }
+  .flag { color: var(--bad); font-weight: 600; }
   .verdict { display: flex; gap: 14px; align-items: flex-start; }
   .badge { flex: none; margin-top: 4px; padding: 4px 10px; border-radius: 12px; white-space: nowrap;
     font-size: 12px; font-weight: 700; letter-spacing: .04em; }
@@ -116,6 +118,13 @@
       <div><h2 id="title"></h2><p id="detail"></p></div>
     </div>
     <dl id="facts"></dl>
+    <div class="section" id="chain" hidden>
+      <h3 id="chainTitle"></h3>
+      <p id="chainIntro"></p>
+      <dl id="chainList"></dl>
+      <ol class="steps" id="chainSteps"></ol>
+      <p class="refs">Source: <a href="https://blog.google/security/keeping-https-connections-safe-in-chrome/" target="_blank" rel="noopener">Chrome Security Team, 3 December 2026</a>. The chain shown is the one this server presented. Chrome can build a different path when a CA offers cross-signed alternatives.</p>
+    </div>
     <div class="section" id="fix" hidden>
       <h3 id="fixTitle"></h3>
       <p id="fixIntro"></p>
@@ -306,9 +315,50 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
   }
 
   // ---- Run a check through the server API ----------------------------------
+  // Certificate chain and Chrome's planned distrust of ECDSA P-256 CA keys (15 March 2027).
+  function showChain(c, infra) {
+    const p = c.p256Ca, chain = c.chain || [];
+    $('chain').hidden = chain.length === 0;
+    if (!chain.length) return;
+    const list = $('chainList');
+    list.replaceChildren();
+    for (const x of chain) {
+      const dt = document.createElement('dt'); dt.textContent = x.role;
+      const dd = document.createElement('dd'); dd.textContent = `${x.subject}: ${x.keyType} ${x.keyDetail}`;
+      if (x.p256 && x.role !== 'leaf') { const f = document.createElement('span'); f.className = 'flag'; f.textContent = '  P-256 CA key'; dd.append(f); }
+      list.append(dt, dd);
+    }
+    const steps = [];
+    const leafNote = 'The site\'s own key is also P-256. That does not trigger the warning, but Google encourages moving it to P-384 or RSA.';
+    if (p.affected) {
+      $('chainTitle').textContent = 'Certificate chain: affected by Chrome\'s P-256 CA distrust';
+      $('chainIntro').textContent = `From 15 March 2027 Chrome intends to stop trusting CA keys that use ECDSA P-256, and to show a full-page warning on sites whose chain includes one. This chain includes ${p.cas.join(' and ')}.`;
+      steps.push(['Get a replacement certificate from a hierarchy with no P-256 CA key.', 'Ask your CA or hosting provider for a chain whose intermediates and root use P-384 or RSA. Google suggests a CNSA 1.0 compliant CA, which means P-384 or RSA 3072 bits and larger.']);
+      steps.push(infra && infra.provider
+        ? [`${infra.provider.name} likely manages this certificate.`, 'The re-issue is then theirs to do. Look for their notice on this change, or a setting that selects the certificate authority, and confirm it happens before the date.']
+        : ['If a CDN or platform manages the certificate, the re-issue is theirs to do.', 'Look for their notice on this change, or a setting that selects the certificate authority, and confirm it happens before the date.']);
+      steps.push(['Renew early if you automate with ACME.', 'Once your CA issues from a new hierarchy, force a renewal instead of waiting for the normal cycle, and check that your client is not configured to prefer the old chain.']);
+      steps.push(['Check anything that pins the old intermediate.', 'Mobile apps, API clients and appliances that pin the intermediate or root will break when the chain changes. Update them first.']);
+      if (p.leafP256) steps.push(['Move the server key off P-256 as well.', leafNote]);
+      steps.push(['Run this check again.', 'A fixed chain shows no P-256 CA key above.']);
+    } else {
+      $('chainTitle').textContent = 'Certificate chain: no P-256 CA key found';
+      $('chainIntro').textContent = 'Chrome intends to stop trusting CA keys that use ECDSA P-256 from 15 March 2027. None of the CA certificates this server presented use one.' + (p.leafP256 ? ' ' + leafNote : '');
+    }
+    $('chainSteps').replaceChildren(...steps.map(([t, d]) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = t;
+      const sp = document.createElement('span'); sp.textContent = ' ' + d;
+      li.append(b, sp);
+      return li;
+    }));
+    $('chainSteps').hidden = steps.length === 0;
+  }
+
   let current = null;
   async function check(host, connect = '') {
     current = host;
+    $('chain').hidden = true;
     $('status').textContent = 'Running TLS handshakes against ' + (connect ? connect + ' as ' : '') + host + '...';
     const [h, p] = host.split(':');
     const r = await get(`/api/check?host=${encodeURIComponent(h)}&port=${p || 443}` + (connect ? '&connect=' + encodeURIComponent(connect) : ''), {}, 60000);
@@ -323,7 +373,9 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
         'The TLS handshake did not complete (' + d.error + '). Check the spelling, or your network.', [['Host', host]]);
     }
     const kx = d.keyExchange, c = d.certificate, infra = d.infrastructure, ad = d.addresses;
+    showChain(c, d.connect ? null : infra);
     const okCount = ad.tested.filter(a => a.result === 'accepted').length;
+    const answered = ad.tested.filter(a => a.result === 'accepted' || a.result === 'refused').length;
     const facts = [
       ['Host', host + (d.connect ? ' (connected to ' + d.connect + ')' : '')],
       ['Answered by', d.connect ? 'origin address you supplied' : infra.provider ? `${infra.provider.name} (${infra.provider.kind})` : 'no CDN or platform recognised'],
@@ -333,7 +385,7 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       ['PQ groups accepted', kx.supported.join(', ') || 'none'],
       ['PQ groups refused', kx.groups.filter(g => !g.supported).map(g => g.name + (g.result === 'refused' ? '' : ' (' + g.result + ')')).join(', ') || 'none'],
       ['Default choice', kx.defaultChoice],
-      ['Addresses', `${okCount} of ${ad.tested.length} tested accept ML-KEM` + (ad.resolved > ad.tested.length ? ` (${ad.resolved} resolved)` : '') + (ad.mixed ? ', results differ' : '')],
+      ['Addresses', `${okCount} of ${answered} that answered accept ML-KEM` + (ad.tested.length > answered ? `, ${ad.tested.length - answered} unreachable from here` : '') + (ad.mixed ? ', results differ' : '')],
       ['TLS 1.2 fallback', d.legacy.tls12Accepted ? 'accepted (' + d.legacy.tls12Cipher + ')' : 'refused'],
       ['HTTP/3', infra.http3 ? 'advertised, not tested (QUIC)' : 'not advertised'],
       ['Certificate signature', (c.signatureAlgorithm || 'unknown') + (c.quantumSafe ? ' (post-quantum)' : ' (classical)')],
@@ -341,6 +393,7 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       ['Issuer', c.issuer || 'unknown'],
       ['Valid to', c.validTo || 'unknown'],
       ['Chain trusted', c.trusted ? 'yes' : 'no (' + c.trustError + ')'],
+      ['P-256 CA in chain', c.p256Ca.affected ? 'yes: ' + c.p256Ca.cas.join(', ') + ' (Chrome distrust planned 15 March 2027)' : 'no'],
     ];
     const certNote = c.quantumSafe
       ? ' Its certificate also uses a post-quantum signature.'
