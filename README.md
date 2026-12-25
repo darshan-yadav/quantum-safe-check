@@ -294,7 +294,7 @@ Dockerfile          container image
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the project. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-In CI, pin the image to a version tag such as `:1.0.0` (or a digest) instead of `:latest` so a new release cannot change a pipeline's result unannounced.
+In CI, pin the image to a version tag such as `:1.1.1` (or a digest) instead of `:latest` so a new release cannot change a pipeline's result unannounced.
 
 ## License
 
