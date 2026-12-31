@@ -48,3 +48,21 @@ test('classifyInfra recognises providers from headers and CNAMEs', () => {
   assert.equal(plain.http3, true);
   assert.equal(classifyInfra({ server: 'Apache-Coyote/1.1' }, []).software, 'java');
 });
+
+test('rate limiter allows the limit, then refuses until the window resets', () => {
+  const { createLimiter } = require('../lib/ratelimit');
+  const take = createLimiter({ limit: 3, windowMs: 1000 });
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => take('a', 0).ok), [true, true, true, false, false]);
+  assert.equal(take('b', 0).ok, true, 'other clients are unaffected');
+  assert.equal(take('a', 500).retryAfter, 1);
+  assert.equal(take('a', 1000).ok, true, 'a new window starts');
+});
+
+test('rate limiter stays bounded and can be turned off', () => {
+  const { createLimiter } = require('../lib/ratelimit');
+  const take = createLimiter({ limit: 1, windowMs: 1000, maxKeys: 3 });
+  for (const k of ['a', 'b', 'c', 'd', 'e']) assert.equal(take(k, 0).ok, true);
+  assert.equal(take('e', 0).ok, false);
+  const off = createLimiter({ limit: 0 });
+  for (let i = 0; i < 50; i++) assert.equal(off('x').ok, true);
+});

@@ -3,6 +3,10 @@
 
 const net = require('net');
 const { check, parseTarget } = require('../lib/check');
+const { createLimiter, limitFromEnv } = require('../lib/ratelimit');
+
+// Backstop only: each function instance counts on its own. The shared limit is a firewall rule.
+const take = createLimiter({ limit: limitFromEnv(10) });
 
 module.exports = async (req, res) => {
   res.setHeader('cache-control', 'no-store');
@@ -12,6 +16,14 @@ module.exports = async (req, res) => {
   // Browsers send Sec-Fetch-Site; other sites must not drive this API from a visitor's browser.
   const site = req.headers['sec-fetch-site'];
   if (site && site !== 'same-origin' && site !== 'none') return res.status(403).json({ error: 'forbidden' });
+
+  // Vercel sets these itself, so a client cannot spoof them.
+  const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+  const rate = take(ip);
+  if (!rate.ok) {
+    res.setHeader('retry-after', String(rate.retryAfter));
+    return res.status(429).json({ error: `Too many checks. Try again in ${rate.retryAfter} seconds.` });
+  }
 
   const one = v => String(Array.isArray(v) ? v[0] : v || '').trim();
   const target = parseTarget(one(req.query.host));

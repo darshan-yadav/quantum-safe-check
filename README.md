@@ -190,6 +190,8 @@ The repository also deploys to Vercel as it is: `public/` is served as the site 
 | `HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Bind address |
 | `ALLOW_PRIVATE` | off unless bound to loopback | Set to `1` to allow targets that resolve to private or reserved addresses |
 | `MAX_CONCURRENT` | `10` | Checks running at once before the API answers 429 |
+| `RATE_LIMIT` | `10` | Checks per minute per client address. `0` turns it off |
+| `TRUST_PROXY` | off | Set to `1` to read the client address from `X-Forwarded-For`. Only when a reverse proxy you control is in front |
 
 ### Before exposing it to the internet
 
@@ -197,7 +199,7 @@ The app makes outbound TLS connections to hosts that visitors choose. The defaul
 
 - Targets that resolve to private, loopback, link-local or reserved addresses are refused, and each check is pinned to the address that was vetted. Leave `ALLOW_PRIVATE` unset on a public deployment.
 - IP literals are not accepted as targets, only DNS names.
-- The API rejects cross-site browser requests and caps concurrent checks. Add per-client rate limiting at your proxy.
+- The API rejects cross-site browser requests, caps concurrent checks, and limits each client address to `RATE_LIMIT` checks per minute (HTTP 429 with `Retry-After`). The limiter counts in memory per process, so with several instances also set a shared limit at your proxy or firewall.
 - The container runs as a non-root user and needs no writable filesystem.
 
 For an internal deployment that should scan internal servers, set `ALLOW_PRIVATE=1` and restrict who can reach the app.

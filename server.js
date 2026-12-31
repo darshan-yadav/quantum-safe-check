@@ -5,11 +5,15 @@
 //   ALLOW_PRIVATE  1 to allow targets that resolve to private addresses.
 //                  Default: allowed on a loopback bind, blocked otherwise.
 //   MAX_CONCURRENT checks running at once before the API answers 429 (default 10)
+//   RATE_LIMIT     checks per minute per client address (default 10, 0 turns it off)
+//   TRUST_PROXY    1 to take the client address from X-Forwarded-For. Set it only when a
+//                  reverse proxy you control is in front; otherwise clients can spoof it.
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { check, parseTarget, assertSupported } = require('./lib/check');
+const { createLimiter, limitFromEnv } = require('./lib/ratelimit');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
@@ -33,6 +37,9 @@ function start({ port = Number(process.env.PORT) || 8787, host = process.env.HOS
     }
     return null;
   };
+  const take = createLimiter({ limit: limitFromEnv(10) });
+  const trustProxy = process.env.TRUST_PROXY === '1';
+  const clientIp = req => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
   let running = 0;
 
   const json = (res, status, body) => {
@@ -65,6 +72,11 @@ function start({ port = Number(process.env.PORT) || 8787, host = process.env.HOS
       if (!target || !target.host.includes('.') || !Number.isInteger(p) || p < 1 || p > 65535) return json(res, 400, { error: 'invalid host or port' });
       const connect = (url.searchParams.get('connect') || '').trim().toLowerCase() || null;
       if (connect && !require('net').isIP(connect) && !parseTarget(connect)) return json(res, 400, { error: 'invalid connect address' });
+      const rate = take(clientIp(req));
+      if (!rate.ok) {
+        res.setHeader('retry-after', String(rate.retryAfter));
+        return json(res, 429, { error: `Too many checks. Try again in ${rate.retryAfter} seconds.` });
+      }
       if (running >= maxConcurrent) return json(res, 429, { error: 'busy, try again shortly' });
       running++;
       try { return json(res, 200, await check(target.host, p, { allowPrivate, connect })); }

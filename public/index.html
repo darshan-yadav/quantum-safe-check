@@ -430,7 +430,8 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
     $('status').textContent = 'Running TLS handshakes against ' + (connect ? connect + ' as ' : '') + host + '...';
     const [h, p] = host.split(':');
     const r = await get(`/api/check?host=${encodeURIComponent(h)}&port=${p || 443}` + (connect ? '&connect=' + encodeURIComponent(connect) : ''), {}, 60000);
-    const d = await r.json();
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 429) throw new Error(d.error || 'Too many checks from your network. Wait a minute and try again.');
     if (!r.ok) throw new Error(d.error || 'server error');
     if (d.verdict === 'blocked') {
       return show('unk', 'Blocked', host + ' is not a public address',
@@ -508,7 +509,7 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
     $('go').disabled = true;
     history.replaceState(null, '', '?q=' + encodeURIComponent(host));
     try { await check(host); $('status').textContent = ''; }
-    catch (err) { $('status').textContent = 'Check failed: ' + err.message; }
+    catch (err) { $('status').textContent = /^Too many/.test(err.message) ? err.message : 'Check failed: ' + err.message; }
     finally { $('go').disabled = false; }
   });
   $('mode').textContent = 'Checks whether a site protects its TLS key exchange with ML-KEM.';
