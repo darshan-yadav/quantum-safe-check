@@ -3,7 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quantum-Safe Check</title>
+<title>Quantum-Safe Check: Test Any Site for Post-Quantum TLS</title>
+<meta name="description" content="Free tool to test whether a website uses post-quantum key exchange (ML-KEM, X25519MLKEM768), spot P-256 CA certificates Chrome will distrust, and see how to fix it.">
+<link rel="canonical" href="https://www.knowwiz.ai/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#2f55b5">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quantum-Safe Check">
+<meta property="og:title" content="Quantum-Safe Check: Test Any Site for Post-Quantum TLS">
+<meta property="og:description" content="Enter a URL. See whether its TLS key exchange uses ML-KEM, whether its certificate chain has a P-256 CA key, and how to fix both.">
+<meta property="og:url" content="https://www.knowwiz.ai/">
+<meta property="og:image" content="https://www.knowwiz.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Quantum-Safe Check: Test Any Site for Post-Quantum TLS">
+<meta name="twitter:description" content="Enter a URL. See whether its TLS key exchange uses ML-KEM, whether its certificate chain has a P-256 CA key, and how to fix both.">
+<meta name="twitter:image" content="https://www.knowwiz.ai/og.png">
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"WebApplication","name":"Quantum-Safe Check","url":"https://www.knowwiz.ai/","applicationCategory":"SecurityApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","description":"Free tool that tests whether a website uses post-quantum (ML-KEM) key exchange in TLS, checks its certificate chain for ECDSA P-256 CA keys, and shows how to fix what it finds.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What does quantum-safe mean for a website?","acceptedAnswer":{"@type":"Answer","text":"A site is quantum-safe for key exchange when its TLS handshake uses a post-quantum algorithm such as ML-KEM. Traffic recorded today then stays unreadable even to someone who later builds a large quantum computer. Sites that only offer classical key exchange (X25519, P-256, RSA) are exposed to that harvest now, decrypt later attack."}},{"@type":"Question","name":"What is X25519MLKEM768?","acceptedAnswer":{"@type":"Answer","text":"It is a hybrid key exchange group for TLS 1.3 that combines the classical X25519 curve with ML-KEM-768, the post-quantum algorithm standardised by NIST in FIPS 203. An attacker has to break both parts, so security never drops below what X25519 gives today. It is the group current browsers offer."}},{"@type":"Question","name":"Does a pass mean the site is fully quantum-safe?","acceptedAnswer":{"@type":"Answer","text":"No. A pass covers key exchange on the connection this tool can reach. Certificates on the public web still use RSA or ECDSA signatures, and a CDN's connection to the origin server is a separate handshake that is not visible from outside. The result page lists each of those layers."}},{"@type":"Question","name":"What is Chrome's P-256 certificate authority change?","acceptedAnswer":{"@type":"Answer","text":"Google announced on 3 December 2026 that from 15 March 2027 Chrome intends to stop trusting certificate authority keys that use ECDSA P-256. Sites whose certificate chain includes such a CA key will show a full-page warning. This tool lists every certificate in the chain a server presents and flags P-256 CA keys."}},{"@type":"Question","name":"How do I fix a site that fails?","acceptedAnswer":{"@type":"Answer","text":"Enable TLS 1.3, run a TLS library that implements ML-KEM (OpenSSL 3.5, Go 1.24, JDK 27, or newer), and list X25519MLKEM768 first in the server's key exchange groups. If a CDN or cloud load balancer terminates TLS, the setting lives there. The result page gives steps matched to what it detected."}},{"@type":"Question","name":"What does this tool record?","acceptedAnswer":{"@type":"Answer","text":"It keeps no database of results. The hostname you check is sent to the server so it can run the handshakes, and it appears in the hosting provider's standard request logs."}}]}]</script>
 <style>
   :root {
     --bg: #ffffff; --ink: #1f2328; --muted: #646b76; --line: #dfe1e5; --soft: #f6f7f8;
@@ -43,10 +60,25 @@
   .hint { margin: 16px 0 0; font-size: 13px; color: var(--muted); min-height: 20px; }
   .hint code, li code, p code { font-family: var(--mono); font-size: .92em; }
 
+  /* Below the fold on the home page: what the tool does, for people and search engines. */
+  .top { min-height: calc(100vh - 46px); }
+  .about { padding: 8px 0 40px; }
+  .about h2 { font-size: 22px; margin: 36px 0 10px; }
+  .about p, .about li { color: var(--muted); font-size: 15px; }
+  .about ul { padding-left: 20px; margin: 0; }
+  .about li { margin: 8px 0; }
+  .about li b, .about dt { color: var(--ink); font-weight: 600; }
+  .about dl { display: block; border: 0; padding: 0; margin: 0; font-size: 15px; }
+  .about dt { margin-top: 18px; }
+  .about dd { font-family: inherit; font-size: 15px; color: var(--muted); margin: 4px 0 0; }
+  body.results .top { min-height: 0; }
+  body.results .about { display: none; }
+  footer nav { max-width: 680px; margin: 0 auto; padding: 0 16px 14px; display: flex; gap: 18px; flex-wrap: wrap; }
+
   /* After a check: header moves up, result below. */
   body.results .top { padding-top: 28px; text-align: left; }
   body.results h1 { font-size: 22px; margin-bottom: 14px; }
-  body.results #mode { display: none; }
+  body.results #mode, body.results #links { display: none; }
 
   #result { margin-top: 26px; }
   #chainList { border-top: 0; padding-top: 0; margin: 0 0 14px; }
@@ -110,6 +142,7 @@
     </form>
     <p class="hint" id="status" role="status" aria-live="polite"></p>
     <p class="hint" id="mode"></p>
+    <p class="hint" id="links"><a href="#about">What it checks</a> · <a href="/chrome-p256-ca-check">Chrome P-256 CA check</a> · <a href="/enable-post-quantum-tls">Enable post-quantum TLS</a></p>
   </div>
 
   <section id="result" hidden>
@@ -187,6 +220,34 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       </ol>
     </div>
   </section>
+
+  <section class="about" id="about" aria-label="About this tool">
+    <h2>What this post-quantum TLS checker tests</h2>
+    <ul>
+      <li><b>Post-quantum key exchange.</b> One real TLS 1.3 handshake per ML-KEM group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM768, MLKEM1024), so you see exactly which ones the server accepts and which it prefers.</li>
+      <li><b>The certificate chain.</b> The key type of every certificate the server presents, with a flag on any ECDSA P-256 CA key, which Chrome intends to stop trusting on 15 March 2027.</li>
+      <li><b>What answers the handshake.</b> The CDN, load balancer or hosting platform in front of the site, whether TLS 1.2 fallback is still accepted, and whether every address behind the name behaves the same.</li>
+      <li><b>How to fix it.</b> Steps matched to the result, with configuration for nginx, Apache, HAProxy, Java and Go, and notes for Cloudflare, AWS, Google Cloud, Akamai and Fastly.</li>
+    </ul>
+    <h2>Why check now</h2>
+    <p>Encrypted traffic can be recorded today and decrypted once a capable quantum computer exists. Hybrid key exchange closes that gap and current browsers already offer it, so what remains is server configuration. Separately, sites whose certificate chain includes a P-256 CA key have until 15 March 2027 to replace it before Chrome shows a warning.</p>
+    <p>Guides: <a href="/chrome-p256-ca-check">Chrome's P-256 CA distrust and how to check your chain</a> and <a href="/enable-post-quantum-tls">how to enable post-quantum TLS on your server</a>.</p>
+    <h2>Questions</h2>
+    <dl>
+      <dt>What does quantum-safe mean for a website?</dt>
+      <dd>A site is quantum-safe for key exchange when its TLS handshake uses a post-quantum algorithm such as ML-KEM. Traffic recorded today then stays unreadable even to someone who later builds a large quantum computer. Sites that only offer classical key exchange (X25519, P-256, RSA) are exposed to that harvest now, decrypt later attack.</dd>
+      <dt>What is X25519MLKEM768?</dt>
+      <dd>It is a hybrid key exchange group for TLS 1.3 that combines the classical X25519 curve with ML-KEM-768, the post-quantum algorithm standardised by NIST in FIPS 203. An attacker has to break both parts, so security never drops below what X25519 gives today. It is the group current browsers offer.</dd>
+      <dt>Does a pass mean the site is fully quantum-safe?</dt>
+      <dd>No. A pass covers key exchange on the connection this tool can reach. Certificates on the public web still use RSA or ECDSA signatures, and a CDN's connection to the origin server is a separate handshake that is not visible from outside. The result page lists each of those layers.</dd>
+      <dt>What is Chrome's P-256 certificate authority change?</dt>
+      <dd>Google announced on 3 December 2026 that from 15 March 2027 Chrome intends to stop trusting certificate authority keys that use ECDSA P-256. Sites whose certificate chain includes such a CA key will show a full-page warning. This tool lists every certificate in the chain a server presents and flags P-256 CA keys.</dd>
+      <dt>How do I fix a site that fails?</dt>
+      <dd>Enable TLS 1.3, run a TLS library that implements ML-KEM (OpenSSL 3.5, Go 1.24, JDK 27, or newer), and list X25519MLKEM768 first in the server's key exchange groups. If a CDN or cloud load balancer terminates TLS, the setting lives there. The result page gives steps matched to what it detected.</dd>
+      <dt>What does this tool record?</dt>
+      <dd>It keeps no database of results. The hostname you check is sent to the server so it can run the handshakes, and it appears in the hosting provider's standard request logs.</dd>
+    </dl>
+  </section>
 </main>
 
 <footer>
@@ -200,6 +261,11 @@ ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
       <li>Key exchange is one half. Certificate signatures on the public web are still RSA or ECDSA almost everywhere, so server authentication is not yet quantum-safe. That matters once a capable quantum computer exists; it does not expose recorded traffic.</li>
     </ul>
   </details>
+  <nav aria-label="Guides">
+    <a href="/">Quantum-Safe Check</a>
+    <a href="/chrome-p256-ca-check">Chrome P-256 CA check</a>
+    <a href="/enable-post-quantum-tls">Enable post-quantum TLS</a>
+  </nav>
 </footer>
 
 <script>

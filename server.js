@@ -11,13 +11,28 @@ const fs = require('fs');
 const path = require('path');
 const { check, parseTarget, assertSupported } = require('./lib/check');
 
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
+};
+
 function start({ port = Number(process.env.PORT) || 8787, host = process.env.HOST || '127.0.0.1' } = {}) {
   assertSupported();
   const loopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
   const allowPrivate = process.env.ALLOW_PRIVATE ? process.env.ALLOW_PRIVATE === '1' : loopback;
   const maxConcurrent = Number(process.env.MAX_CONCURRENT) || 10;
   const localHostHeaders = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
-  const page = path.join(__dirname, 'public', 'index.html');
+  const publicDir = path.join(__dirname, 'public');
+  // Serve the files in public/ by exact name, with or without ".html". No subdirectories.
+  const staticFile = pathname => {
+    const clean = pathname === '/' ? '/index.html' : pathname;
+    if (!/^\/[a-z0-9._-]+$/i.test(clean)) return null;
+    for (const name of [clean, clean + '.html']) {
+      const f = path.join(publicDir, name);
+      if (TYPES[path.extname(f)] && fs.existsSync(f)) return f;
+    }
+    return null;
+  };
   let running = 0;
 
   const json = (res, status, body) => {
@@ -31,13 +46,14 @@ function start({ port = Number(process.env.PORT) || 8787, host = process.env.HOS
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
     const url = new URL(req.url, 'http://localhost');
 
-    if (url.pathname === '/' || url.pathname === '/index.html') {
+    const file = staticFile(url.pathname);
+    if (file) {
       res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff',
-        'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+        'content-type': TYPES[path.extname(file)], 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin',
+        'content-security-policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'",
       });
-      return req.method === 'HEAD' ? res.end() : fs.createReadStream(page).pipe(res);
+      return req.method === 'HEAD' ? res.end() : fs.createReadStream(file).pipe(res);
     }
     if (url.pathname === '/api/health') return json(res, 200, { ok: true, openssl: process.versions.openssl });
     if (url.pathname === '/api/check') {

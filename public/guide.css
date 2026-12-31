@@ -1,0 +1,27 @@
+:root { --bg:#fff; --ink:#1f2328; --muted:#5a616c; --line:#dfe1e5; --soft:#f6f7f8; --accent:#2f55b5;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17191d; --ink:#e8eaed; --muted:#9aa0a9; --line:#3a3e46; --soft:#20232a; --accent:#8fb0ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+header, main, footer { max-width: 680px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 28px; }
+.brand { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+.brand span { color: var(--accent); }
+h1 { font-size: 34px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; margin: 36px 0 12px; }
+h2 { font-size: 22px; margin: 36px 0 8px; }
+p, li { color: var(--muted); }
+p.lede { font-size: 19px; color: var(--ink); }
+li { margin: 8px 0; }
+li b, td b { color: var(--ink); }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: .9em; }
+pre { margin: 12px 0; padding: 14px 16px; background: var(--soft); border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 14px; line-height: 1.5; color: var(--ink); }
+form.box { display: flex; align-items: center; gap: 10px; height: 50px; margin: 24px 0 8px; padding: 0 8px 0 18px; border: 1px solid var(--line); border-radius: 25px; }
+form.box:focus-within { box-shadow: 0 1px 6px rgba(32,33,36,.2); border-color: transparent; }
+form.box input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+form.box button { height: 36px; padding: 0 18px; border: 0; border-radius: 18px; background: var(--accent); color: var(--bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.note { font-size: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+th { color: var(--ink); font-weight: 600; }
+footer { margin-top: 48px; padding-top: 16px; padding-bottom: 32px; border-top: 1px solid var(--line); font-size: 14px; display: flex; gap: 18px; flex-wrap: wrap; }

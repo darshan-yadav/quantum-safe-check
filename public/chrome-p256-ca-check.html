@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chrome P-256 CA Distrust: Check Your Certificate Chain</title>
+<meta name="description" content="From 15 March 2027 Chrome intends to distrust CA keys that use ECDSA P-256. Check any site's certificate chain for free and see what to do if it is affected.">
+<link rel="canonical" href="https://www.knowwiz.ai/chrome-p256-ca-check">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/guide.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Quantum-Safe Check">
+<meta property="og:title" content="Chrome P-256 CA Distrust: Check Your Certificate Chain">
+<meta property="og:description" content="Check whether a site's certificate chain includes an ECDSA P-256 CA key before Chrome's 15 March 2027 change.">
+<meta property="og:url" content="https://www.knowwiz.ai/chrome-p256-ca-check">
+<meta property="og:image" content="https://www.knowwiz.ai/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Chrome P-256 CA Distrust: Check Your Certificate Chain","datePublished":"2026-12-31","dateModified":"2026-12-31","mainEntityOfPage":"https://www.knowwiz.ai/chrome-p256-ca-check","publisher":{"@type":"Organization","name":"Quantum-Safe Check","url":"https://www.knowwiz.ai/"}}</script>
+</head>
+<body>
+<header><a class="brand" href="/">Quantum<span>Safe</span> Check</a></header>
+<main>
+  <h1>Chrome's P-256 CA distrust: check your certificate chain</h1>
+  <p class="lede">From 15 March 2027, Chrome intends to stop trusting certificate authority keys that use ECDSA P-256. If your site's certificate chains to one, visitors will see a full-page warning until you install a replacement.</p>
+
+  <form class="box" action="/" method="get">
+    <input type="text" name="q" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter your site, for example example.com" aria-label="Site to check" required>
+    <button type="submit">Check chain</button>
+  </form>
+  <p class="note">The result lists every certificate the server presents and marks any P-256 CA key.</p>
+
+  <h2>What Google announced</h2>
+  <p>On 3 December 2026 the Chrome Security Team published <a href="https://blog.google/security/keeping-https-connections-safe-in-chrome/" rel="noopener">Keeping HTTPS Connections Safe in Chrome</a>. The points that matter for site owners:</p>
+  <ul>
+    <li><b>The date.</b> As of 15 March 2027, Chrome intends to stop trusting CA keys using ECDSA P-256 (secp256r1).</li>
+    <li><b>The effect.</b> Sites using certificates that chain to a P-256 CA will show a full-page interstitial in Chrome.</li>
+    <li><b>The fix.</b> A new certificate issued by a CA that does not use an ECDSA P-256 key. Google says ideally one that is CNSA 1.0 compliant.</li>
+    <li><b>Also encouraged.</b> Moving your own server key away from P-256, and adopting hybrid ML-KEM key agreement (X25519MLKEM768).</li>
+  </ul>
+
+  <h2>What triggers the warning, and what does not</h2>
+  <table>
+    <tr><th>Certificate in the chain</th><th>Key</th><th>Affected</th></tr>
+    <tr><td>Intermediate or root (a CA)</td><td>ECDSA P-256</td><td><b>Yes</b></td></tr>
+    <tr><td>Intermediate or root (a CA)</td><td>ECDSA P-384 or RSA</td><td>No</td></tr>
+    <tr><td>Your site's own certificate (the leaf)</td><td>ECDSA P-256</td><td>No, but Google encourages moving it</td></tr>
+  </table>
+  <p>In tool output, <code>prime256v1</code> and <code>secp256r1</code> both mean P-256.</p>
+
+  <h2>Check it yourself with OpenSSL</h2>
+  <p>This prints each certificate your server sends, with its subject and public key type:</p>
+  <pre>openssl s_client -connect example.com:443 -servername example.com -showcerts &lt;/dev/null 2&gt;/dev/null \
+  | awk '/BEGIN CERT/,/END CERT/' \
+  | openssl crl2pkcs7 -nocrl -certfile /dev/stdin \
+  | openssl pkcs7 -print_certs -text -noout \
+  | grep -E "Subject:|Public Key Algorithm|ASN1 OID|Public-Key"</pre>
+  <p>Ignore the first certificate, which is your own. If any later one shows <code>ASN1 OID: prime256v1</code>, the chain includes a P-256 CA key.</p>
+
+  <h2>If your chain is affected</h2>
+  <ul>
+    <li><b>Ask for a different hierarchy.</b> Request a certificate from your CA or hosting provider whose intermediate and root keys use P-384 or RSA. CNSA 1.0 means P-384, or RSA of 3072 bits and larger.</li>
+    <li><b>Find out who manages the certificate.</b> If a CDN or platform issues it for you, the re-issue is theirs to do. Look for their notice on this change or a setting that selects the certificate authority.</li>
+    <li><b>Renew early.</b> With ACME automation, force a renewal once your CA issues from a new hierarchy instead of waiting for the normal cycle.</li>
+    <li><b>Check for pinning first.</b> Mobile apps, API clients and appliances that pin the old intermediate or root will break when the chain changes.</li>
+    <li><b>Check every hostname.</b> Subdomains, login pages and API endpoints often get their certificates from a different place than the main site.</li>
+  </ul>
+
+  <h2>Limits of any outside check</h2>
+  <p>A scanner sees the chain your server sends. Chrome can build a different path when a CA offers cross-signed alternatives, so treat a flag as a prompt to confirm with your CA. Google's post describes an intention, and it does not list the affected CAs.</p>
+
+  <h2>While you are there: key exchange</h2>
+  <p>The same announcement asks site owners to adopt X25519MLKEM768. The check above reports that too. See <a href="/enable-post-quantum-tls">how to enable post-quantum TLS on your server</a>.</p>
+</main>
+<footer>
+  <a href="/">Quantum-Safe Check</a>
+  <a href="/chrome-p256-ca-check">Chrome P-256 CA check</a>
+  <a href="/enable-post-quantum-tls">Enable post-quantum TLS</a>
+</footer>
+</body>
+</html>

@@ -289,7 +289,7 @@ The chain shown is the one the server presented. Chrome can build a different pa
 cli.js              command line entry point (check and serve)
 server.js           web server and JSON API
 lib/check.js        the TLS probe, shared by both
-public/index.html   the web page
+public/             the web page, two guide pages, and crawl files (robots.txt, sitemap.xml)
 api/                Vercel functions wrapping the same probe
 test/               unit tests (node --test)
 Dockerfile          container image

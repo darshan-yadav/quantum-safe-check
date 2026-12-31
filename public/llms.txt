@@ -1,0 +1,7 @@
+# Quantum-Safe Check
+
+> Free tool at https://www.knowwiz.ai/ that tests whether a TLS endpoint uses post-quantum (ML-KEM) key exchange, checks its certificate chain for ECDSA P-256 CA keys, and gives steps to fix what it finds.
+
+- [Check a site](https://www.knowwiz.ai/): enter a URL or hostname. Add `?q=example.com` to link to a result.
+- [Chrome P-256 CA check](https://www.knowwiz.ai/chrome-p256-ca-check): Chrome's planned distrust of ECDSA P-256 CA keys from 15 March 2027 and how to check a certificate chain.
+- [Enable post-quantum TLS](https://www.knowwiz.ai/enable-post-quantum-tls): server, CDN and load balancer settings for X25519MLKEM768.

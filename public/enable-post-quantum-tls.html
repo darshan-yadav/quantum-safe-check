@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to Enable Post-Quantum TLS (X25519MLKEM768) on Your Server</title>
+<meta name="description" content="Enable hybrid post-quantum key exchange (X25519MLKEM768) on nginx, Apache, HAProxy, Java and Go, or on your CDN and load balancer. Then test it for free.">
+<link rel="canonical" href="https://www.knowwiz.ai/enable-post-quantum-tls">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/guide.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Quantum-Safe Check">
+<meta property="og:title" content="How to Enable Post-Quantum TLS (X25519MLKEM768) on Your Server">
+<meta property="og:description" content="What to change on the server, CDN or load balancer to get ML-KEM key exchange, and how to verify it.">
+<meta property="og:url" content="https://www.knowwiz.ai/enable-post-quantum-tls">
+<meta property="og:image" content="https://www.knowwiz.ai/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to Enable Post-Quantum TLS (X25519MLKEM768) on Your Server","datePublished":"2026-12-31","dateModified":"2026-12-31","mainEntityOfPage":"https://www.knowwiz.ai/enable-post-quantum-tls","publisher":{"@type":"Organization","name":"Quantum-Safe Check","url":"https://www.knowwiz.ai/"}}</script>
+</head>
+<body>
+<header><a class="brand" href="/">Quantum<span>Safe</span> Check</a></header>
+<main>
+  <h1>How to enable post-quantum TLS on your server</h1>
+  <p class="lede">Post-quantum key exchange in TLS means one thing in practice today: the hybrid group X25519MLKEM768 in TLS 1.3. Current browsers already offer it. This page covers what to change so your server accepts it.</p>
+
+  <form class="box" action="/" method="get">
+    <input type="text" name="q" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Test a site first, for example example.com" aria-label="Site to check" required>
+    <button type="submit">Check</button>
+  </form>
+  <p class="note">The result tells you what answers the handshake, which decides where the change has to be made.</p>
+
+  <h2>Before you start</h2>
+  <ul>
+    <li><b>Find where TLS terminates.</b> If a CDN, WAF or load balancer sits in front, it answers visitors. Changing the application server behind it has no effect on what they negotiate.</li>
+    <li><b>TLS 1.3 is required.</b> ML-KEM groups are defined only for TLS 1.3. Keep TLS 1.2 enabled next to it if you still have older clients.</li>
+    <li><b>The TLS library decides.</b> You need OpenSSL 3.5 or newer, Go 1.24 or newer, JDK 27 or newer, or a current BoringSSL. The web server must be built against that library. Updating the system <code>openssl</code> package alone may change nothing.</li>
+    <li><b>No certificate change is needed.</b> Key exchange and certificates are independent.</li>
+  </ul>
+
+  <h2>nginx</h2>
+  <p>Needs nginx built against OpenSSL 3.5 or newer. Check with <code>nginx -V</code>. Reference: <a href="https://blog.nginx.org/blog/pqc-nginx" rel="noopener">nginx on PQC support</a>.</p>
+  <pre>ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;</pre>
+
+  <h2>Apache httpd</h2>
+  <p>Needs mod_ssl linked against OpenSSL 3.5 or newer.</p>
+  <pre>SSLProtocol -all +TLSv1.2 +TLSv1.3
+SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1</pre>
+
+  <h2>HAProxy</h2>
+  <p>Needs a build linked against OpenSSL 3.5 or newer. In the <code>global</code> section:</p>
+  <pre>ssl-default-bind-options ssl-min-ver TLSv1.2
+ssl-default-bind-curves X25519MLKEM768:X25519:prime256v1</pre>
+
+  <h2>Java, Go and Caddy</h2>
+  <ul>
+    <li><b>Java (Tomcat, Jetty, Spring Boot).</b> JDK 27 adds hybrid key exchange to TLS 1.3 and puts X25519MLKEM768 first in the default group list (<a href="https://openjdk.org/jeps/527" rel="noopener">JEP 527</a>). On an older JDK, terminate TLS at a proxy that supports ML-KEM.</li>
+    <li><b>Go and Caddy.</b> Go 1.24 and newer enable X25519MLKEM768 by default in <code>crypto/tls</code>. Rebuild on a current toolchain and do not pin <code>CurvePreferences</code> to classical curves only.</li>
+  </ul>
+
+  <h2>CDNs and cloud load balancers</h2>
+  <table>
+    <tr><th>In front of the site</th><th>What to do</th></tr>
+    <tr><td><b>Cloudflare</b></td><td>Automatic for visitors when TLS 1.3 is on for the zone. Cloudflare also offers ML-KEM to your origin. <a href="https://developers.cloudflare.com/ssl/post-quantum-cryptography/pqc-to-origin/" rel="noopener">Docs</a></td></tr>
+    <tr><td><b>AWS load balancers</b></td><td>Opt-in. Switch the listener to a security policy with PQ in its name. <a href="https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html" rel="noopener">Docs</a></td></tr>
+    <tr><td><b>Amazon CloudFront</b></td><td>X25519MLKEM768 is listed for viewer connections. Check the distribution's security policy allows TLS 1.3. <a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html" rel="noopener">Docs</a></td></tr>
+    <tr><td><b>Google Cloud Load Balancing</b></td><td>Documented support for X25519MLKEM768. <a href="https://docs.cloud.google.com/load-balancing/docs/post-quantum-tls" rel="noopener">Docs</a></td></tr>
+    <tr><td><b>Fastly</b></td><td>Announced as automatic for TLS 1.3 customers. <a href="https://www.fastly.com/blog/future-proofing-tls-encryption-against-quantum-threats" rel="noopener">Announcement</a></td></tr>
+  </table>
+  <p>Directive names and provider policies change. Confirm against the current documentation for the version or service you run.</p>
+
+  <h2>Verify</h2>
+  <p>Run the <a href="/">check</a> again. A fixed server shows X25519MLKEM768 under accepted groups and as its default choice. From a shell with OpenSSL 3.5 or newer:</p>
+  <pre>openssl s_client -connect example.com:443 -servername example.com \
+  -groups X25519MLKEM768 &lt;/dev/null 2&gt;&amp;1 | grep -iE "group|alert"</pre>
+  <p>A line naming X25519MLKEM768 means the server accepted it. A handshake failure alert means it did not.</p>
+
+  <h2>Things that go wrong</h2>
+  <ul>
+    <li><b>Old middleboxes.</b> A hybrid ClientHello is over 1,000 bytes larger and usually spans two packets. Firewalls and load balancers that assume a single-packet ClientHello can drop the connection. Test through them.</li>
+    <li><b>Accepted but not preferred.</b> If the hybrid group is listed after classical ones, the server may still pick a classical group. Put it first.</li>
+    <li><b>The hop you cannot see.</b> A CDN's connection to your origin is a separate handshake. Test the origin directly, which the checker supports on the result page.</li>
+  </ul>
+
+  <h2>Certificates are a separate deadline</h2>
+  <p>Chrome intends to stop trusting ECDSA P-256 CA keys on 15 March 2027. See <a href="/chrome-p256-ca-check">how to check your certificate chain</a>.</p>
+</main>
+<footer>
+  <a href="/">Quantum-Safe Check</a>
+  <a href="/chrome-p256-ca-check">Chrome P-256 CA check</a>
+  <a href="/enable-post-quantum-tls">Enable post-quantum TLS</a>
+</footer>
+</body>
+</html>
