@@ -178,6 +178,10 @@ services:
     security_opt: ["no-new-privileges:true"]
 ```
 
+### Vercel
+
+The repository also deploys to Vercel as it is: `public/` is served as the site and `api/check.js` and `api/health.js` run as Node functions (see `vercel.json`). No build step or environment variables are needed. The functions always refuse targets that resolve to private or reserved addresses. Checks run from the function's region, so results reflect what that network sees.
+
 ### Configuration
 
 | Variable | Default | Purpose |
@@ -286,6 +290,7 @@ cli.js              command line entry point (check and serve)
 server.js           web server and JSON API
 lib/check.js        the TLS probe, shared by both
 public/index.html   the web page
+api/                Vercel functions wrapping the same probe
 test/               unit tests (node --test)
 Dockerfile          container image
 ```

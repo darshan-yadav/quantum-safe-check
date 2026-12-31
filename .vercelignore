@@ -1,0 +1,9 @@
+.git
+.github
+docs
+test
+linkedin
+Dockerfile
+.dockerignore
+*.md
+LICENSE
